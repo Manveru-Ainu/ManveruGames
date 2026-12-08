@@ -116,6 +116,12 @@
     <button class="btn" id="installBtn">Install app</button>
   </div>
 
+  <!-- Barra para jugar sin internet -->
+  <div class="install" id="offlineBar">
+    <p id="offlineText"><b>Play without internet.</b> Save all the games on this device. You only need to be online once.</p>
+    <button class="btn" id="offlineBtn">Save for offline use</button>
+  </div>
+
   <footer>
     Made By Manveru · Learn English by playing
   </footer>
@@ -198,6 +204,62 @@ if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
   });
 }
+
+/* ---------- Sin internet: guardar todos los juegos en este dispositivo ---------- */
+(function(){
+  const bar = document.getElementById('offlineBar');
+  const btn = document.getElementById('offlineBtn');
+  const txt = document.getElementById('offlineText');
+  if(!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;   // la barra queda oculta
+  const games = GAMES.filter(g => !g.soon && /^https?:/.test(g.url));
+  bar.classList.add('show');
+
+  async function savedCount(){
+    let n = 0;
+    for(const g of games){
+      try{ const r = await navigator.serviceWorker.getRegistration(g.url); if(r && r.active) n++; }catch(e){}
+    }
+    return n;
+  }
+  async function refresh(){
+    const n = await savedCount();
+    if(n === games.length){
+      txt.innerHTML = '<b>Ready offline ✓</b> All ' + n + ' games are saved on this device.';
+      btn.textContent = 'Update offline copy';
+    }else if(n > 0){
+      txt.innerHTML = '<b>' + n + ' of ' + games.length + ' games</b> are saved for offline use.';
+      btn.textContent = 'Save the rest';
+    }
+  }
+  function ready(reg){
+    return new Promise((res, rej) => {
+      const w = reg.installing || reg.waiting || reg.active;
+      if(!w) return rej(new Error('no worker'));
+      if(w.state === 'activated') return res();
+      const t = setTimeout(() => rej(new Error('timeout')), 25000);
+      w.addEventListener('statechange', () => {
+        if(w.state === 'activated'){ clearTimeout(t); res(); }
+        if(w.state === 'redundant'){ clearTimeout(t); rej(new Error('failed')); }
+      });
+    });
+  }
+  btn.addEventListener('click', async () => {
+    if(!navigator.onLine){ txt.innerHTML = '<b>No connection.</b> Connect to the internet once to save the games.'; return; }
+    btn.disabled = true; btn.textContent = 'Saving…';
+    const failed = [];
+    for(const g of games){
+      try{
+        const reg = await navigator.serviceWorker.register(new URL('sw.js', g.url).href, { scope: g.url });
+        try{ await reg.update(); }catch(e){}
+        await ready(reg);
+      }catch(e){ failed.push(g.title); }
+    }
+    btn.disabled = false;
+    await refresh();
+    if(failed.length) txt.innerHTML += '<br><small>Could not save: ' + failed.join(', ') + '. Try again later.</small>';
+  });
+  refresh();
+})();
 </script>
 </body>
 </html>
